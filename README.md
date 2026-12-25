@@ -119,25 +119,17 @@ The kernel modules are **not** bundled. The exact driver checkout and any local 
 
 ## Make it start after reboot
 
-The background animation runs in your desktop session, so it needs both the keyboard driver and a login autostart entry:
+Run this from the RGB project folder as your regular user. Use your trusted, locally adapted TUXEDO 3.2.14 checkout. The installer copies the driver sources into a clean build directory and builds only `tuxedo_keyboard` and `clevo_wmi`. It skips the incompatible `clevo_acpi` target and ignores stale binaries.
 
-1. Build or locate `tuxedo_keyboard.ko` and `clevo_wmi.ko` for your currently running kernel. The installer checks that they match `uname -r`, installs them in the kernel's module directory and enables boot loading.
+```bash
+bash install-rgb-driver.sh ~/Downloads/tuxedo-keyboard
+```
 
-   ```bash
-   sudo ./install-driver-modules.sh \\
-       ~/Downloads/tuxedo-keyboard/tuxedo_keyboard.ko \\
-       ~/Downloads/tuxedo-keyboard/clevo_wmi.ko
-   ```
+For automatic rebuilds install `dkms` and matching kernel headers before running this command. On standard CachyOS with the linux-cachyos kernel the header package is `linux-cachyos-headers`. If updating the kernel, boot the matching kernel first. With DKMS installed, the script registers `thunderobot-rgb/3.2.14.1` with autoinstall enabled. Future builds depend on compatible kernel APIs, headers and the LLVM toolchain. Without DKMS the script explicitly falls back to the current kernel only. Rerun it after installing DKMS.
 
-2. As your regular desktop user, install the background GUI and enable login autostart:
+Wait for **RGB interface ready**. Exit the previous controller completely and launch the GUI again. No reboot is needed for the initial check. This procedure has not been verified on the physical machine.
 
-   ```bash
-   ./install-autostart.sh
-   ```
-
-3. Reboot. At login, the GUI starts in the background, reloads the saved color, brightness and effect, and begins the effect. The first start can require a Polkit authorization prompt.
-
-The module installer targets the **currently running kernel**. After installing a different kernel, rebuild the two modules for that kernel and rerun the module installer. This repository does not include a DKMS integration.
+For desktop login effects, run `bash install-autostart.sh` once as your desktop user. Polkit may request authorization at login.
 
 ## Credits and licensing
 

@@ -72,15 +72,7 @@ lsmod | grep -Ei 'tuxedo|clevo'
 ls -ld /sys/class/leds/rgb:kbd_backlight
 ```
 
-If the LED directory is missing, the custom modules were not installed for this booted kernel or failed to load. Rebuild both modules for the running kernel and rerun:
-
-```bash
-sudo ./install-driver-modules.sh \\
-  ~/Downloads/tuxedo-keyboard/tuxedo_keyboard.ko \\
-  ~/Downloads/tuxedo-keyboard/clevo_wmi.ko
-```
-
-Reboot and check the LED directory again. The module installer rejects a module built for a different kernel. A kernel upgrade requires rebuilding or obtaining compatible modules and rerunning the installer.
+If the interface is missing, follow the [two-module build instructions](driver-setup.md). Check `dkms status` and `modinfo -n clevo_wmi` for the running kernel.
 
 If the LED directory exists but the effect did not start, confirm that login autostart is installed:
 

@@ -23,33 +23,17 @@ Install matching CachyOS/Arch kernel headers for your kernel flavor before attem
 
 The author reported a local `tuxedo-keyboard` checkout, kernel `7.3.8-1-cachyos`, keyboard module version `3.2.14` and Clevo WMI module version `0.1.1`. The exact source commit/local patch set was not captured. The following records the commands used with the successfully built modules; it is not a promise that a fresh checkout of the archived upstream source will build unchanged on the same or a newer kernel.
 
-From your compatible driver checkout, the reported build command was:
+## Build and install the two RGB modules
+
+Run this from the RGB project folder as your regular user. Use your trusted, locally adapted TUXEDO 3.2.14 checkout. The installer copies the driver sources into a clean build directory and builds only `tuxedo_keyboard` and `clevo_wmi`. It skips the incompatible `clevo_acpi` target and ignores stale binaries.
 
 ```bash
-make LLVM=1
+bash install-rgb-driver.sh ~/Downloads/tuxedo-keyboard
 ```
 
-Inspect the resulting files and compare their vermagic with the running kernel:
+For automatic rebuilds install `dkms` and matching kernel headers before running this command. On standard CachyOS with the linux-cachyos kernel the header package is `linux-cachyos-headers`. If updating the kernel, boot the matching kernel first. With DKMS installed, the script registers `thunderobot-rgb/3.2.14.1` with autoinstall enabled. Future builds depend on compatible kernel APIs, headers and the LLVM toolchain. Without DKMS the script explicitly falls back to the current kernel only. Rerun it after installing DKMS.
 
-```bash
-modinfo -F version ./tuxedo_keyboard.ko
-modinfo -F version ./clevo_wmi.ko
-modinfo -F vermagic ./tuxedo_keyboard.ko
-modinfo -F vermagic ./clevo_wmi.ko
-uname -r
-```
-
-If your build places the modules elsewhere, adjust the paths. Load only trusted modules built for this exact kernel. Avoid mixing a locally built driver with an already-installed competing driver.
-
-## Permanent boot loading for the current kernel
-
-After building the compatible modules, install them for the currently running kernel and enable them to load at boot with the included installer:
-
-```bash
-sudo ./install-driver-modules.sh \\
-  ~/Downloads/tuxedo-keyboard/tuxedo_keyboard.ko \\
-  ~/Downloads/tuxedo-keyboard/clevo_wmi.ko
-```
+Wait for **RGB interface ready**. Exit the previous controller completely and launch the GUI again. No reboot is needed for the initial check. This procedure has not been verified on the physical machine.
 
 The reported working test did not require `clevo_acpi`. If a compatible module is already loaded, do not blindly insert a duplicate. Check `lsmod` first.
 
@@ -92,6 +76,6 @@ printf '0\n' | sudo tee /sys/class/leds/rgb:kbd_backlight/brightness
 
 ## Reboots and kernel updates
 
-The included installer makes the tested, current-kernel modules load after reboot. It does not rebuild them for future kernels. After changing kernels, rebuild the modules and rerun the installer. Then verify the LED node before launching the GUI.
+Check `dkms status` after upgrades. With the manual fallback, rerun the two-module installer for each new kernel.
 
 When updating the kernel, recheck the interface, module version and vermagic. If the driver fails to build, consult the maintained upstream project rather than using an incompatible precompiled `.ko` file.
