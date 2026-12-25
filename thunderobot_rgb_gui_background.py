@@ -308,7 +308,7 @@ class RGBController:
             return
         try:
             self.proc = subprocess.Popen(
-                ["pkexec", sys.executable, os.path.abspath(__file__), "--helper"],
+                ["pkexec", sys.executable, "-I", os.path.abspath(__file__), "--helper"],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, bufsize=1
             )
@@ -335,7 +335,8 @@ class RGBController:
             self.status.configure(text=f"Connected · {LED_DIR.rsplit('/', 1)[-1]}")
             if self.autostart:
                 self.start_rainbow()
-                self.root.withdraw()
+                if self.rainbow_job is not None or self.effect.get() == "Static":
+                    self.root.withdraw()
         except Exception as exc:
             self.status.configure(text=f"Not connected: {exc}")
             messagebox.showerror(
@@ -357,6 +358,7 @@ class RGBController:
             return True
         except Exception as exc:
             self.status.configure(text=f"Control error: {exc}")
+            print(f"Thunderobot RGB write failed: {exc}", file=sys.stderr, flush=True)
 
     def set_color_from_rgb(self, rgb):
         self.set_color("#{:02x}{:02x}{:02x}".format(*rgb), apply=False)
@@ -409,7 +411,12 @@ class RGBController:
         if self.effect.get() == "Static":
             self.restore_static()
             return
+        self.write_failures = 0
+        self.next_refresh = 0
         self.effect_start = time.monotonic()
+        print(f"Thunderobot RGB starting {self.effect.get()} {self.current_color} "
+              f"brightness={self.brightness.get()} speed={self.speed.get()}",
+              file=sys.stderr, flush=True)
         self.last_frame = None
         self._rainbow_step()
 
@@ -420,6 +427,8 @@ class RGBController:
     def _rainbow_step(self):
         self.rainbow_job = None
         if not self.proc or self.proc.poll() is not None:
+            self.status.configure(text="Controller disconnected. Exit completely and restart.")
+            self.show_window()
             return
         period = {"Slow": 8.0, "Medium": 4.0, "Fast": 2.0}[self.speed.get()]
         t = (time.monotonic() - self.effect_start) / period
@@ -450,6 +459,12 @@ class RGBController:
             return
         brightness = round(self.brightness.get()*max(0,min(1,level)))
         frame = (tuple(rgb), brightness)
+        # Another login component or firmware can restore white after startup.
+        # Refresh the full frame even for effects that only vary brightness.
+        now = time.monotonic()
+        if now >= self.next_refresh:
+            self.last_frame = None
+            self.next_refresh = now + 2.0
         if frame != self.last_frame:
             command = {}
             if self.last_frame is None or frame[0] != self.last_frame[0]:
@@ -457,7 +472,14 @@ class RGBController:
             if self.last_frame is None or frame[1] != self.last_frame[1]:
                 command["brightness"] = brightness
             if not self.send(command):
+                self.last_frame = None
+                self.write_failures += 1
+                if self.write_failures <= 10 and self.proc.poll() is None:
+                    self.rainbow_job = self.root.after(1000, self._rainbow_step)
+                else:
+                    self.show_window()
                 return
+            self.write_failures = 0
             self.last_frame = frame
         self.rainbow_job = self.root.after(80, self._rainbow_step)
 
