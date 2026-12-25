@@ -35,7 +35,7 @@ The LED interface controls the **whole keyboard**. Per-key and multi-zone effect
 | File | Status and behavior |
 |---|---|
 | [`thunderobot_rgb_gui.py`](thunderobot_rgb_gui.py) | Baseline GUI confirmed working on the reported laptop. Closing the window stops software effects. |
-| [`thunderobot_rgb_gui_background.py`](thunderobot_rgb_gui_background.py) | Experimental background version. Closing or hiding the window keeps its process and animation timer active. Reopen it by launching the same script as the same user. Select **Exit completely** to stop the effects and exit. Not yet verified on physical hardware. |
+| [`thunderobot_rgb_gui_background.py`](thunderobot_rgb_gui_background.py) | Background version. It can restore saved color, brightness and effect settings at login, and keep the animation running when the window is closed. The background behavior has not yet been verified after reboot on physical hardware. |
 
 ## Installation
 
@@ -109,13 +109,35 @@ Terminal=false
 Categories=Settings;HardwareSettings;
 ```
 
-Launch it from the application menu. The background version is designed to reopen the existing window on a second launch. It does not install a system service or automatically resume after reboot or logout.
+Launch it from the application menu. The background version is designed to reopen the existing window on a second launch. The desktop menu shortcut alone does not configure login autostart; use `install-autostart.sh` below for that.
 
 ## Troubleshooting and limitations
 
 See [Troubleshooting](docs/troubleshooting.md) for missing interfaces, zero brightness, Tkinter errors, module loading, and background-effects behavior.
 
-The kernel modules are **not** bundled. The exact driver checkout and any local modifications used during the original troubleshooting are not available in this repository. See the driver notes for the upstream source and the recorded load sequence. A newer kernel may require a supported driver or a rebuild.
+The kernel modules are **not** bundled. The exact driver checkout and any local modifications used during the original troubleshooting are not available in this repository.
+
+## Make it start after reboot
+
+The background animation runs in your desktop session, so it needs both the keyboard driver and a login autostart entry:
+
+1. Build or locate `tuxedo_keyboard.ko` and `clevo_wmi.ko` for your currently running kernel. The installer checks that they match `uname -r`, installs them in the kernel's module directory and enables boot loading.
+
+   ```bash
+   sudo ./install-driver-modules.sh \\
+       ~/Downloads/tuxedo-keyboard/tuxedo_keyboard.ko \\
+       ~/Downloads/tuxedo-keyboard/clevo_wmi.ko
+   ```
+
+2. As your regular desktop user, install the background GUI and enable login autostart:
+
+   ```bash
+   ./install-autostart.sh
+   ```
+
+3. Reboot. At login, the GUI starts in the background, reloads the saved color, brightness and effect, and begins the effect. The first start can require a Polkit authorization prompt.
+
+The module installer targets the **currently running kernel**. After installing a different kernel, rebuild the two modules for that kernel and rerun the module installer. This repository does not include a DKMS integration.
 
 ## Credits and licensing
 

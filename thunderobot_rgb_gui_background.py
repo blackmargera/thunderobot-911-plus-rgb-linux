@@ -22,6 +22,16 @@ LED_DIR = "/sys/class/leds/rgb:kbd_backlight"
 BRIGHTNESS_FILE = os.path.join(LED_DIR, "brightness")
 MAX_FILE = os.path.join(LED_DIR, "max_brightness")
 MULTI_FILE = os.path.join(LED_DIR, "multi_intensity")
+CONFIG_DIR = os.path.join(
+    os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
+    "thunderobot-rgb",
+)
+CONFIG_FILE = os.path.join(CONFIG_DIR, "settings.json")
+EFFECTS = (
+    "Breathing", "Rainbow", "Color cycle", "Pulse", "Heartbeat",
+    "Color fade", "Candle flicker", "Wave (whole keyboard)", "Static",
+)
+SPEEDS = ("Slow", "Medium", "Fast")
 
 PRESETS = [
     ("Red", "#ff0000"), ("Green", "#00ff00"), ("Blue", "#0000ff"),
@@ -64,6 +74,65 @@ def helper_main():
         except Exception as exc:
             print(json.dumps({"ok": False, "error": str(exc)}), flush=True)
     return 0
+
+
+def load_preferences():
+    """Load small, validated per-user UI preferences; use safe defaults on error."""
+    defaults = {
+        "color": "#ffffff",
+        "brightness": 128,
+        "effect": "Breathing",
+        "speed": "Medium",
+    }
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        color = saved.get("color", defaults["color"])
+        brightness = saved.get("brightness", defaults["brightness"])
+        effect = saved.get("effect", defaults["effect"])
+        speed = saved.get("speed", defaults["speed"])
+        if (not isinstance(color, str) or len(color) != 7 or color[0] != "#"
+                or any(c not in "0123456789abcdefABCDEF" for c in color[1:])):
+            color = defaults["color"]
+        if not isinstance(brightness, int) or isinstance(brightness, bool):
+            brightness = defaults["brightness"]
+        brightness = max(0, min(255, brightness))
+        if effect not in EFFECTS:
+            effect = defaults["effect"]
+        if speed not in SPEEDS:
+            speed = defaults["speed"]
+        return {
+            "color": color.lower(),
+            "brightness": brightness,
+            "effect": effect,
+            "speed": speed,
+        }
+    except (OSError, ValueError, TypeError, AttributeError):
+        return defaults
+
+
+def save_preferences(color, brightness, effect, speed):
+    """Atomically save non-sensitive display preferences for this user."""
+    try:
+        os.makedirs(CONFIG_DIR, mode=0o700, exist_ok=True)
+        temp_path = os.path.join(CONFIG_DIR, f".settings-{os.getpid()}.tmp")
+        with open(temp_path, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "color": color,
+                    "brightness": int(brightness),
+                    "effect": effect,
+                    "speed": speed,
+                },
+                f,
+            )
+            f.write("\n")
+        os.chmod(temp_path, 0o600)
+        os.replace(temp_path, CONFIG_FILE)
+    except OSError:
+        # Preferences are optional; keyboard control should still work if the
+        # user's config directory is read-only or unavailable.
+        pass
 
 
 class BackgroundInstance:
@@ -124,19 +193,21 @@ class BackgroundInstance:
 
 
 class RGBController:
-    def __init__(self, root):
+    def __init__(self, root, autostart=False):
         self.root = root
+        self.autostart = autostart
+        self.preferences = load_preferences()
         self.root.title("Thunderobot Keyboard RGB")
         self.root.geometry("500x760")
         self.root.minsize(440, 700)
         self.root.configure(bg="#171a21")
         self.proc = None
-        self.current_color = "#ffffff"
+        self.current_color = self.preferences["color"]
         self.maximum = 255
         self.rainbow_job = None
         self.effect_start = 0
-        self.effect = tk.StringVar(value="Breathing")
-        self.speed = tk.StringVar(value="Medium")
+        self.effect = tk.StringVar(value=self.preferences["effect"])
+        self.speed = tk.StringVar(value=self.preferences["speed"])
         self.last_frame = None
         self._style()
         self._build()
@@ -168,7 +239,7 @@ class RGBController:
         self.status.pack(anchor="w", pady=(0, 12))
 
         ttk.Label(card, text="Brightness", style="Card.TLabel").pack(anchor="w")
-        self.brightness = tk.IntVar(value=128)
+        self.brightness = tk.IntVar(value=self.preferences["brightness"])
         self.brightness_scale = tk.Scale(
             card, from_=0, to=255, orient="horizontal", variable=self.brightness,
             command=self.on_brightness, showvalue=True, resolution=1,
@@ -204,9 +275,17 @@ class RGBController:
         effects = ttk.Frame(outer, style="Card.TFrame", padding=12)
         effects.pack(fill="x", pady=(0, 12))
         ttk.Label(effects, text="Lighting effects", style="Card.TLabel").pack(anchor="w")
-        ttk.Combobox(effects, textvariable=self.effect, state="readonly", values=("Breathing", "Rainbow", "Color cycle", "Pulse", "Heartbeat", "Color fade", "Candle flicker", "Wave (whole keyboard)", "Static")).pack(fill="x", pady=5)
+        effect_picker = ttk.Combobox(
+            effects, textvariable=self.effect, state="readonly", values=EFFECTS
+        )
+        effect_picker.pack(fill="x", pady=5)
+        effect_picker.bind("<<ComboboxSelected>>", self.save_current_preferences)
         ttk.Label(effects, text="Effect speed", style="Card.TLabel").pack(anchor="w")
-        ttk.Combobox(effects, textvariable=self.speed, state="readonly", values=("Slow", "Medium", "Fast")).pack(fill="x", pady=5)
+        speed_picker = ttk.Combobox(
+            effects, textvariable=self.speed, state="readonly", values=SPEEDS
+        )
+        speed_picker.pack(fill="x", pady=5)
+        speed_picker.bind("<<ComboboxSelected>>", self.save_current_preferences)
         actions = ttk.Frame(outer)
         actions.pack(fill="x")
         ttk.Button(actions, text="Turn on", command=self.turn_on).pack(side="left", expand=True, fill="x", padx=(0, 5))
@@ -243,9 +322,20 @@ class RGBController:
             state = response["state"]
             self.maximum = state["maximum"]
             self.brightness_scale.configure(to=self.maximum)
-            self.brightness.set(state["brightness"])
-            self.set_color_from_rgb(state["rgb"])
+            if self.autostart:
+                self.brightness.set(min(self.preferences["brightness"], self.maximum))
+                rgb = [
+                    int(self.current_color[i:i + 2], 16)
+                    for i in (1, 3, 5)
+                ]
+                self.send({"rgb": rgb, "brightness": self.brightness.get()})
+            else:
+                self.brightness.set(state["brightness"])
+                self.set_color_from_rgb(state["rgb"])
             self.status.configure(text=f"Connected · {LED_DIR.rsplit('/', 1)[-1]}")
+            if self.autostart:
+                self.start_rainbow()
+                self.root.withdraw()
         except Exception as exc:
             self.status.configure(text=f"Not connected: {exc}")
             messagebox.showerror(
@@ -275,6 +365,7 @@ class RGBController:
         self.current_color = color.lower()
         self.swatch.configure(bg=self.current_color)
         self.color_text.configure(text=self.current_color.upper())
+        self.save_current_preferences()
         if apply:
             self.stop_rainbow(restore=False)
             rgb = [int(self.current_color[i:i+2], 16) for i in (1, 3, 5)]
@@ -287,8 +378,17 @@ class RGBController:
             self.set_color(result[1])
 
     def on_brightness(self, value):
+        self.save_current_preferences()
         if self.rainbow_job is None:
             self.send({"brightness": int(float(value))})
+
+    def save_current_preferences(self, _event=None):
+        save_preferences(
+            self.current_color,
+            self.brightness.get(),
+            self.effect.get(),
+            self.speed.get(),
+        )
 
     def turn_on(self):
         self.stop_rainbow(restore=False)
@@ -301,6 +401,7 @@ class RGBController:
         self.send({"brightness": 0})
 
     def start_rainbow(self):
+        self.save_current_preferences()
         self.stop_rainbow(restore=False)
         if not self.proc or self.proc.poll() is not None:
             self.status.configure(text="Controller disconnected.")
@@ -397,7 +498,7 @@ if __name__ == "__main__":
                 raise RuntimeError("The controller is already running but could not be reopened.")
             raise SystemExit(0)
         root = tk.Tk()
-        app = RGBController(root)
+        app = RGBController(root, autostart="--autostart" in sys.argv)
         instance.poll(root, app.show_window)
         root.mainloop()
     except Exception as exc:

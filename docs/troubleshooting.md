@@ -60,7 +60,36 @@ That behavior is expected for the baseline GUI because its effects run in the Tk
 6. Launch the exact same background script as the same desktop user again to reopen its existing window.
 7. Select **Exit completely** when you want to stop the software effect and exit.
 
-The background process and authorized helper must stay alive. Do not kill the process and expect the animation to continue; the driver only retains the last written state. This version has not yet been tested on the physical laptop. Logout, reboot, module removal or a helper disconnect can stop animation; automatic restoration is not implemented.
+The background process and authorized helper must stay alive. Do not kill the process and expect the animation to continue; the driver only retains the last written state. The background process does not survive logout or reboot by itself. Run `./install-autostart.sh` as your desktop user to start it again on login and restore its saved color, brightness and effect. The first login may require Polkit authorization.
+
+## The GUI stopped working after reboot
+
+Check the driver interface first:
+
+```bash
+uname -r
+lsmod | grep -Ei 'tuxedo|clevo'
+ls -ld /sys/class/leds/rgb:kbd_backlight
+```
+
+If the LED directory is missing, the custom modules were not installed for this booted kernel or failed to load. Rebuild both modules for the running kernel and rerun:
+
+```bash
+sudo ./install-driver-modules.sh \\
+  ~/Downloads/tuxedo-keyboard/tuxedo_keyboard.ko \\
+  ~/Downloads/tuxedo-keyboard/clevo_wmi.ko
+```
+
+Reboot and check the LED directory again. The module installer rejects a module built for a different kernel. A kernel upgrade requires rebuilding or obtaining compatible modules and rerunning the installer.
+
+If the LED directory exists but the effect did not start, confirm that login autostart is installed:
+
+```bash
+test -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/thunderobot-rgb.desktop" && echo "RGB autostart installed"
+ps -u "$USER" -o pid,args | grep '[t]hunderobot_rgb_gui_background.py'
+```
+
+Launch **Thunderobot Keyboard RGB** from the application menu to reopen the background controller. If the initial Polkit prompt was canceled, close the process, launch it again, and approve the prompt.
 
 ## Driver module verification failed; kernel tainted
 

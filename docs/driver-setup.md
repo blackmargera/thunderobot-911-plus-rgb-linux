@@ -41,19 +41,24 @@ uname -r
 
 If your build places the modules elsewhere, adjust the paths. Load only trusted modules built for this exact kernel. Avoid mixing a locally built driver with an already-installed competing driver.
 
-## Temporary module loading
+## Permanent boot loading for the current kernel
 
-The successful manual load order was:
+After building the compatible modules, install them for the currently running kernel and enable them to load at boot with the included installer:
 
 ```bash
-sudo modprobe sparse-keymap
-sudo modprobe led-class-multicolor
-sudo insmod ./tuxedo_keyboard.ko
-sudo insmod ./clevo_wmi.ko
-lsmod | grep -Ei 'tuxedo|clevo|led_class_multicolor|sparse_keymap'
+sudo ./install-driver-modules.sh \\
+  ~/Downloads/tuxedo-keyboard/tuxedo_keyboard.ko \\
+  ~/Downloads/tuxedo-keyboard/clevo_wmi.ko
 ```
 
 The reported working test did not require `clevo_acpi`. If a compatible module is already loaded, do not blindly insert a duplicate. Check `lsmod` first.
+
+The installer checks each module's name and kernel vermagic, copies them into `/usr/lib/modules/$(uname -r)/extra/thunderobot-rgb`, runs `depmod`, and writes `/etc/modules-load.d/thunderobot-rgb.conf`. Reboot to test the automatic load, then check:
+
+```bash
+lsmod | grep -Ei 'tuxedo|clevo|led_class_multicolor|sparse_keymap'
+test -d /sys/class/leds/rgb:kbd_backlight && echo "RGB interface available"
+```
 
 The original machine reported Secure Boot disabled, and the locally built modules were unsigned. If your machine requires signed kernel modules, use the distribution's supported module signing/install procedure. Do not disable Secure Boot just to install this GUI.
 
@@ -87,6 +92,6 @@ printf '0\n' | sudo tee /sys/class/leds/rgb:kbd_backlight/brightness
 
 ## Reboots and kernel updates
 
-Manual `insmod` loads are temporary. For automatic module availability after reboot, use the appropriate upstream or distribution-supported installation/DKMS mechanism and ensure the modules are matched to the booted kernel. This repository does not supply a DKMS package or modify boot configuration.
+The included installer makes the tested, current-kernel modules load after reboot. It does not rebuild them for future kernels. After changing kernels, rebuild the modules and rerun the installer. Then verify the LED node before launching the GUI.
 
 When updating the kernel, recheck the interface, module version and vermagic. If the driver fails to build, consult the maintained upstream project rather than using an incompatible precompiled `.ko` file.
